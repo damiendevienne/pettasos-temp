@@ -26,27 +26,6 @@ body { padding: clamp(12px, 2vw, 28px); }
 #map.processed-watercolor { filter: sepia(0.18) contrast(0.96) saturate(1.15); }
 .petassos-prod-marker { width: 31px; height: 31px; display: block; cursor: pointer; filter: drop-shadow(0 1px 2px rgba(75, 59, 50, 0.24)); }
 
-.zoom-indicator {
-  position: absolute;
-  right: 12px;
-  bottom: 42px;
-  z-index: 11;
-  padding: 5px 8px;
-  border: 1px solid rgba(75, 59, 50, 0.16);
-  border-radius: 7px;
-  background: rgba(247, 240, 233, 0.86);
-  color: #67564b;
-  font-size: 0.72rem;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-}
-
-.osm-inspector { color: #4f4037; font-size: 0.78rem; line-height: 1.35; }
-.osm-feature { padding: 7px 0; border-top: 1px solid rgba(75, 59, 50, 0.14); }
-.osm-feature:first-of-type { margin-top: 6px; }
-.osm-feature-type { color: #806b5e; font-size: 0.72rem; }
-.osm-feature > div:not(.osm-feature-type) span { color: #90766a; }
-
 .map-caption {
   position: absolute;
   top: 20px;
