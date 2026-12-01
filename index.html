@@ -22,7 +22,7 @@
     </main>
 
     <script type="module">
-      import { Map, NavigationControl, ScaleControl, Popup, addProtocol } from 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.0.0/+esm';
+      import { Map, NavigationControl, ScaleControl, addProtocol } from 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.0.0/+esm';
       import { Protocol } from 'https://cdn.jsdelivr.net/npm/pmtiles@4.3.0/+esm';
       import { placeMarkerUrl } from './production-markers.js';
       const localMapTilerKey = '';
@@ -104,12 +104,6 @@
       map.addControl(new NavigationControl({ showCompass: true }), 'top-right');
       map.addControl(new ScaleControl({ maxWidth: 120, unit: 'metric' }), 'bottom-right');
 
-      const zoomIndicator = document.querySelector('.zoom-indicator');
-      const updateZoomIndicator = () => {
-        zoomIndicator.textContent = `Zoom ${map.getZoom().toFixed(1)}`;
-      };
-      map.on('zoom', updateZoomIndicator);
-      map.on('load', updateZoomIndicator);
       map.on('moveend', () => {
         try {
           localStorage.setItem('petassos-map-view', JSON.stringify({
@@ -120,82 +114,6 @@
           }));
         } catch {
           // Ignore storage restrictions; the map remains usable.
-        }
-      });
-
-      const escapeHtml = (value) => String(value ?? '')
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-        .replaceAll('"', '&quot;')
-        .replaceAll("'", '&#039;');
-
-      const renderProperties = (properties = {}) => Object.entries(properties)
-        .filter(([key, value]) => value !== null && value !== '' && key !== 'name')
-        .slice(0, 12)
-        .map(([key, value]) => `<div><span>${escapeHtml(key)}</span>: ${escapeHtml(value)}</div>`)
-        .join('');
-
-      const renderMapFeature = (feature) => {
-        const properties = feature.properties || {};
-        const name = properties.name || properties.name_en || '';
-        const layer = feature.sourceLayer || 'MapLibre';
-        return `<section class="osm-feature">
-          <strong>${escapeHtml(name || layer)}</strong>
-          <div class="osm-feature-type">OSM layer: <b>${escapeHtml(layer)}</b>${feature.id !== undefined ? ` · id: ${escapeHtml(feature.id)}` : ''}</div>
-          ${renderProperties(properties)}
-        </section>`;
-      };
-
-      const loadNearbyOsm = async (lng, lat) => {
-        const query = `[out:json][timeout:8];nwr(around:20,${lat},${lng});out tags center;`;
-        const endpoints = [
-          'https://overpass-api.de/api/interpreter',
-          'https://overpass.kumi.systems/api/interpreter',
-        ];
-        let lastError;
-        for (const endpoint of endpoints) {
-          const controller = new AbortController();
-          const timeout = setTimeout(() => controller.abort(), 10000);
-          try {
-            const response = await fetch(`${endpoint}?data=${encodeURIComponent(query)}`, { signal: controller.signal });
-            if (!response.ok) throw new Error(`Overpass HTTP ${response.status}`);
-            return await response.json();
-          } catch (error) {
-            lastError = error;
-          } finally {
-            clearTimeout(timeout);
-          }
-        }
-        throw lastError || new Error('No Overpass endpoint available');
-      };
-
-      map.on('click', async (event) => {
-        const features = map.queryRenderedFeatures(event.point)
-          .filter((feature) => feature.source === 'openmaptiles' && feature.sourceLayer)
-          .filter((feature, index, list) => list.findIndex((candidate) => (
-            candidate.sourceLayer === feature.sourceLayer
-            && candidate.id === feature.id
-            && candidate.geometry?.type === feature.geometry?.type
-          )) === index)
-          .slice(0, 8);
-
-        const popup = new Popup({ closeButton: true, maxWidth: '360px' })
-          .setLngLat(event.lngLat)
-          .setHTML(`<div class="osm-inspector"><strong>Map data</strong>${features.length ? features.map(renderMapFeature).join('') : '<p>Searching nearby OSM elements…</p>'}<p class="osm-loading">Loading complete OSM data…</p></div>`)
-          .addTo(map);
-
-        try {
-          const osm = await loadNearbyOsm(event.lngLat.lng, event.lngLat.lat);
-          const osmFeatures = (osm.elements || []).slice(0, 30).map((element) => ({
-            id: element.id,
-            sourceLayer: element.type,
-            properties: { ...element.tags, osm_type: element.type, osm_id: element.id },
-          }));
-          popup.setHTML(`<div class="osm-inspector"><strong>Map data</strong>${features.map(renderMapFeature).join('')}${osmFeatures.length ? '<h4>Nearby OSM elements</h4>' + osmFeatures.map(renderMapFeature).join('') : '<p>No nearby OSM elements returned.</p>'}</div>`);
-        } catch (error) {
-          popup.setHTML(`<div class="osm-inspector"><strong>Map data</strong>${features.map(renderMapFeature).join('')}<p>OSM details unavailable right now.</p><small>${escapeHtml(error.message)}</small></div>`);
-          console.warn('OSM lookup failed.', error);
         }
       });
 
