@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tentative map for Petassos</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@6.0.0/dist/maplibre-gl.css" />
+    <link rel="stylesheet" href="./watercolor.css" />
+  </head>
+  <body>
+    <main class="watercolor-shell">
+      <section class="watercolor-map-wrap">
+        <div id="map" aria-label="Interactive Petassos map of Crete"></div>
+        <div class="map-caption">
+          <p class="eyebrow">Petassos travel map</p>
+          <h1>Tentative map for Petassos</h1>
+          <p>Watercolor map direction for the Petassos project.</p>
+        </div>
+      </section>
+      <select id="style-selector" hidden aria-hidden="true"><option value="petassos" selected>Petassos</option></select>
+    </main>
+
+    <script type="module">
+      import { Map, NavigationControl, ScaleControl, Popup, addProtocol } from 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.0.0/+esm';
+      import { Protocol } from 'https://cdn.jsdelivr.net/npm/pmtiles@4.3.0/+esm';
+      import { placeMarkerUrl } from './production-markers.js';
+      const localMapTilerKey = '';
+
+      const protocol = new Protocol();
+      addProtocol('pmtiles', protocol.tile);
+
+      const savedView = (() => {
+        try {
+          const value = JSON.parse(localStorage.getItem('petassos-map-view') || 'null');
+          return value && Array.isArray(value.center) && value.center.length === 2
+            ? value
+            : null;
+        } catch {
+          return null;
+        }
+      })();
+
+      const map = new Map({
+        container: 'map',
+        style: './style-watercolor.json?v=petassos-label-hierarchy-14',
+        center: savedView?.center || [25.1, 35.2],
+        zoom: savedView?.zoom ?? 8,
+        bearing: savedView?.bearing ?? 0,
+        pitch: 0,
+        minZoom: 5,
+        maxZoom: 20,
+        attributionControl: { compact: true },
+      });
+
+
+      const demoMarkers = [
+        { coordinates: [25.134, 35.338], label: 'Heraklion', color: '#c94742', icon: 'landmark' },
+        { coordinates: [24.472, 35.365], label: 'Rethymno', color: '#2879d4', icon: 'beach' },
+        { coordinates: [24.018, 35.513], label: 'Chania', color: '#267a64', icon: 'restaurant' },
+        { coordinates: [24.779, 35.221], label: 'Psiloritis', color: '#a66b35', icon: 'mountain' },
+      ];
+      const loadMarkerImage = (url) => new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = reject;
+        image.src = url;
+      });
+      const addDemoMarkers = async () => {
+        if (map.demoMarkersAdded) return;
+        map.demoMarkersAdded = true;
+        await Promise.all(demoMarkers.map(async (markerData) => {
+          const imageId = `demo-marker-${markerData.icon}`;
+          if (!map.hasImage(imageId)) {
+            const image = await loadMarkerImage(placeMarkerUrl(markerData.icon, markerData.color, 'circle'));
+            map.addImage(imageId, image, { pixelRatio: 4 });
+          }
+          return imageId;
+        }));
+        map.addSource('demo-markers', {
+          type: 'geojson',
+          data: {
+            type: 'FeatureCollection',
+            features: demoMarkers.map((markerData) => ({
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: markerData.coordinates },
+              properties: { image: `demo-marker-${markerData.icon}`, label: markerData.label },
+            })),
+          },
+        });
+        map.addLayer({
+          id: 'demo-marker-icons',
+          type: 'symbol',
+          source: 'demo-markers',
+          layout: {
+            'icon-image': ['get', 'image'],
+            'icon-size': 1,
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true,
+          },
+        });
+      };
+
+      map.addControl(new NavigationControl({ showCompass: true }), 'top-right');
+      map.addControl(new ScaleControl({ maxWidth: 120, unit: 'metric' }), 'bottom-right');
+
+      const zoomIndicator = document.querySelector('.zoom-indicator');
+      const updateZoomIndicator = () => {
+        zoomIndicator.textContent = `Zoom ${map.getZoom().toFixed(1)}`;
+      };
+      map.on('zoom', updateZoomIndicator);
+      map.on('load', updateZoomIndicator);
+      map.on('moveend', () => {
+        try {
+          localStorage.setItem('petassos-map-view', JSON.stringify({
+            center: map.getCenter().toArray(),
+            zoom: map.getZoom(),
+            bearing: map.getBearing(),
+            pitch: map.getPitch(),
+          }));
+        } catch {
+          // Ignore storage restrictions; the map remains usable.
+        }
+      });
+
+      const escapeHtml = (value) => String(value ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#039;');
+
+      const renderProperties = (properties = {}) => Object.entries(properties)
+        .filter(([key, value]) => value !== null && value !== '' && key !== 'name')
+        .slice(0, 12)
+        .map(([key, value]) => `<div><span>${escapeHtml(key)}</span>: ${escapeHtml(value)}</div>`)
+        .join('');
+
+      const renderMapFeature = (feature) => {
+        const properties = feature.properties || {};
+        const name = properties.name || properties.name_en || '';
+        const layer = feature.sourceLayer || 'MapLibre';
+        return `<section class="osm-feature">
+          <strong>${escapeHtml(name || layer)}</strong>
+          <div class="osm-feature-type">OSM layer: <b>${escapeHtml(layer)}</b>${feature.id !== undefined ? ` · id: ${escapeHtml(feature.id)}` : ''}</div>
+          ${renderProperties(properties)}
+        </section>`;
+      };
+
+      const loadNearbyOsm = async (lng, lat) => {
+        const query = `[out:json][timeout:8];nwr(around:20,${lat},${lng});out tags center;`;
+        const endpoints = [
+          'https://overpass-api.de/api/interpreter',
+          'https://overpass.kumi.systems/api/interpreter',
+        ];
+        let lastError;
+        for (const endpoint of endpoints) {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 10000);
+          try {
+            const response = await fetch(`${endpoint}?data=${encodeURIComponent(query)}`, { signal: controller.signal });
+            if (!response.ok) throw new Error(`Overpass HTTP ${response.status}`);
+            return await response.json();
+          } catch (error) {
+            lastError = error;
+          } finally {
+            clearTimeout(timeout);
+          }
+        }
+        throw lastError || new Error('No Overpass endpoint available');
+      };
+
+      map.on('click', async (event) => {
+        const features = map.queryRenderedFeatures(event.point)
+          .filter((feature) => feature.source === 'openmaptiles' && feature.sourceLayer)
+          .filter((feature, index, list) => list.findIndex((candidate) => (
+            candidate.sourceLayer === feature.sourceLayer
+            && candidate.id === feature.id
+            && candidate.geometry?.type === feature.geometry?.type
+          )) === index)
+          .slice(0, 8);
+
+        const popup = new Popup({ closeButton: true, maxWidth: '360px' })
+          .setLngLat(event.lngLat)
+          .setHTML(`<div class="osm-inspector"><strong>Map data</strong>${features.length ? features.map(renderMapFeature).join('') : '<p>Searching nearby OSM elements…</p>'}<p class="osm-loading">Loading complete OSM data…</p></div>`)
+          .addTo(map);
+
+        try {
+          const osm = await loadNearbyOsm(event.lngLat.lng, event.lngLat.lat);
+          const osmFeatures = (osm.elements || []).slice(0, 30).map((element) => ({
+            id: element.id,
+            sourceLayer: element.type,
+            properties: { ...element.tags, osm_type: element.type, osm_id: element.id },
+          }));
+          popup.setHTML(`<div class="osm-inspector"><strong>Map data</strong>${features.map(renderMapFeature).join('')}${osmFeatures.length ? '<h4>Nearby OSM elements</h4>' + osmFeatures.map(renderMapFeature).join('') : '<p>No nearby OSM elements returned.</p>'}</div>`);
+        } catch (error) {
+          popup.setHTML(`<div class="osm-inspector"><strong>Map data</strong>${features.map(renderMapFeature).join('')}<p>OSM details unavailable right now.</p><small>${escapeHtml(error.message)}</small></div>`);
+          console.warn('OSM lookup failed.', error);
+        }
+      });
+
+      let paperTextureReady = false;
+      let paperTextureEnabled = false;
+      const isPetassosStyle = (value) => value === 'watercolor-hiking' || value === 'petassos';
+      const petassosWayLayers = ['petassos-minor-streets', 'petassos-pedestrian-streets', 'petassos-footways', 'petassos-steps', 'petassos-footpaths', 'petassos-tracks'];
+      async function installPaperTexture() {
+        if (paperTextureReady) return;
+        try {
+          const textureSize = 512;
+          const textureCanvas = document.createElement('canvas');
+          textureCanvas.width = textureSize;
+          textureCanvas.height = textureSize;
+          const context = textureCanvas.getContext('2d');
+          const source = await map.loadImage('./paper-texture-aquarelle-reference-512.png');
+          context.drawImage(source.data, 0, 0, textureSize, textureSize);
+          const texturePixels = context.getImageData(0, 0, textureSize, textureSize);
+          const texture = texturePixels;
+          if (!map.hasImage('paper-texture')) map.addImage('paper-texture', texture);
+          const landTexture = context.createImageData(textureSize, textureSize);
+          const landRed = 201;
+          const landGreen = 168;
+          const landBlue = 125;
+          for (let index = 0; index < texturePixels.data.length; index += 4) {
+            landTexture.data[index] = landRed;
+            landTexture.data[index + 1] = landGreen;
+            landTexture.data[index + 2] = landBlue;
+            landTexture.data[index + 3] = Math.min(255, Math.round(texturePixels.data[index + 3] * 1.16));
+          }
+          if (!map.hasImage('paper-texture-land')) map.addImage('paper-texture-land', landTexture);
+          const buildingTexture = context.createImageData(textureSize, textureSize);
+          const buildingRed = 185;
+          const buildingGreen = 140;
+          const buildingBlue = 112;
+          for (let index = 0; index < texturePixels.data.length; index += 4) {
+            buildingTexture.data[index] = buildingRed;
+            buildingTexture.data[index + 1] = buildingGreen;
+            buildingTexture.data[index + 2] = buildingBlue;
+            buildingTexture.data[index + 3] = Math.min(255, Math.round(texturePixels.data[index + 3] * 1.12));
+          }
+          if (!map.hasImage('paper-texture-building')) map.addImage('paper-texture-building', buildingTexture);
+          const woodTexture = context.createImageData(textureSize, textureSize);
+          const woodRed = 207;
+          const woodGreen = 207;
+          const woodBlue = 198;
+          for (let index = 0; index < texturePixels.data.length; index += 4) {
+            woodTexture.data[index] = woodRed;
+            woodTexture.data[index + 1] = woodGreen;
+            woodTexture.data[index + 2] = woodBlue;
+            woodTexture.data[index + 3] = Math.min(255, Math.round(texturePixels.data[index + 3] * 1.08));
+          }
+          if (!map.hasImage('paper-texture-wood')) map.addImage('paper-texture-wood', woodTexture);
+          if (!map.getSource('paper-world')) {
+            map.addSource('paper-world', {
+              type: 'geojson',
+              data: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]]] } },
+            });
+          }
+          if (!map.getLayer('land-texture-world')) {
+            const beforeId = map.getLayer('hiking-green') ? 'hiking-green' : (map.getLayer('water') ? 'water' : undefined);
+            map.addLayer({
+              id: 'land-texture-world', type: 'fill', source: 'paper-world',
+              paint: { 'fill-pattern': 'paper-texture-land', 'fill-opacity': 0.78 },
+            }, beforeId);
+          }
+          if (!map.getLayer('green-texture')) {
+            const beforeId = map.getLayer('petassos-buildings') ? 'petassos-buildings' : (map.getLayer('roads') ? 'roads' : undefined);
+            map.addLayer({
+              id: 'green-texture', type: 'fill', source: 'openmaptiles', 'source-layer': 'landcover',
+              filter: ['all',
+                ['!=', ['get', 'class'], 'wetland'],
+                ['!=', ['get', 'class'], 'grass'],
+                ['!=', ['get', 'class'], 'rock'],
+                ['!=', ['get', 'subclass'], 'wetland'],
+                ['!=', ['get', 'subclass'], 'grass'],
+                ['!=', ['get', 'subclass'], 'scrub'],
+                ['!=', ['get', 'subclass'], 'orchard'],
+                ['!=', ['get', 'subclass'], 'farmland'],
+                ['!=', ['get', 'subclass'], 'wood']],
+              paint: { 'fill-pattern': 'paper-texture', 'fill-opacity': 0.96 },
+            }, beforeId);
+          }
+          if (!map.getLayer('petassos-wood-texture')) {
+            const beforeId = map.getLayer('petassos-buildings') ? 'petassos-buildings' : (map.getLayer('roads') ? 'roads' : undefined);
+            map.addLayer({
+              id: 'petassos-wood-texture', type: 'fill', source: 'openmaptiles', 'source-layer': 'landcover',
+              filter: ['all', ['==', ['get', 'class'], 'wood'], ['==', ['get', 'subclass'], 'wood']],
+              layout: { visibility: 'none' },
+              paint: { 'fill-pattern': 'paper-texture-wood', 'fill-opacity': 0.01 },
+            }, beforeId);
+          }
+          if (!map.getLayer('petassos-grass-parks-texture')) {
+            const beforeId = map.getLayer('petassos-buildings') ? 'petassos-buildings' : (map.getLayer('roads') ? 'roads' : undefined);
+            map.addLayer({
+              id: 'petassos-grass-parks-texture', type: 'fill', source: 'openmaptiles', 'source-layer': 'landcover',
+              filter: ['all', ['==', ['get', 'class'], 'grass'], ['==', ['get', 'subclass'], 'heath']],
+              layout: { visibility: 'none' },
+              paint: { 'fill-pattern': 'paper-texture', 'fill-opacity': 0.01 },
+            }, beforeId);
+          }
+          if (!map.getLayer('water-texture')) {
+            const beforeId = map.getLayer('parks') ? 'parks' : (map.getLayer('roads') ? 'roads' : undefined);
+            map.addLayer({
+              id: 'water-texture', type: 'fill', source: 'openmaptiles', 'source-layer': 'water',
+              paint: { 'fill-pattern': 'paper-texture', 'fill-opacity': 0.78 },
+            }, beforeId);
+          }
+          if (!map.getLayer('petassos-building-texture')) {
+            const beforeId = map.getLayer('roads') ? 'roads' : undefined;
+            map.addLayer({
+              id: 'petassos-building-texture', type: 'fill', source: 'openmaptiles', 'source-layer': 'building',
+              minzoom: 14,
+              layout: { visibility: 'none' },
+              paint: { 'fill-antialias': false, 'fill-pattern': 'paper-texture-building', 'fill-opacity': 0.56 },
+            }, beforeId);
+          }
+          if (map.getLayer('petassos-grass-parks-texture')) {
+            map.setLayoutProperty('petassos-grass-parks-texture', 'visibility', isPetassosStyle(document.querySelector('#style-selector').value) ? 'visible' : 'none');
+          }
+          if (map.getLayer('petassos-wood-texture')) {
+            map.setLayoutProperty('petassos-wood-texture', 'visibility', isPetassosStyle(document.querySelector('#style-selector').value) ? 'visible' : 'none');
+          }
+          paperTextureReady = true;
+          const selectedStyle = document.querySelector('#style-selector').value;
+          const visibility = paperTextureEnabled ? 'visible' : 'none';
+          map.setLayoutProperty('land-texture-world', 'visibility', visibility);
+          map.setPaintProperty('land-texture-world', 'fill-pattern', 'paper-texture-land');
+          map.setLayoutProperty('green-texture', 'visibility', paperTextureEnabled && isPetassosStyle(selectedStyle) ? visibility : 'none');
+          map.setLayoutProperty('water-texture', 'visibility', visibility);
+          map.setPaintProperty('water-texture', 'fill-pattern', 'paper-texture');
+          map.setLayoutProperty('petassos-building-texture', 'visibility', paperTextureEnabled && isPetassosStyle(selectedStyle) ? visibility : 'none');
+          map.setPaintProperty('petassos-building-texture', 'fill-pattern', 'paper-texture-building');
+          const waterOpacity = isPetassosStyle(selectedStyle) ? 0.84 : 0.78;
+          const landOpacity = isPetassosStyle(selectedStyle) ? 1 : 0.9;
+          map.setPaintProperty('water-texture', 'fill-opacity', waterOpacity);
+          map.setPaintProperty('land-texture-world', 'fill-opacity', landOpacity);
+          map.setPaintProperty('green-texture', 'fill-opacity', 1);
+        } catch (error) {
+          console.warn('Paper texture could not be installed.', error);
+        }
+      }
+
+      map.on('style.load', () => {
+        paperTextureReady = false;
+        applyPreset(document.querySelector('#style-selector').value);
+        installPaperTexture();
+      });
+
+      const descriptions = {
+        'watercolor-relief': ['Watercolor + hillshade', 'Soft paper texture with restrained terrain shadows and detailed street labels.'],
+        watercolor: ['Watercolor only', 'The most illustrative direction, keeping the terrain quiet and the paper texture forward.'],
+        pencil: ['Pencil sketch study', 'A quiet, monochrome cartographic treatment for comparison.'],
+        risograph: ['Risograph study', 'A warm paper ground with navy and coral ink accents for comparison.'],
+        topo: ['Topo relief study', 'A terrain-first direction for comparison.'],
+        'processed-watercolor': ['Processed watercolor', 'A MapLibre-native approximation of the layered land, water, green-space, and paper-processing approach described by Wet Dog Weather.'],
+        'watercolor-hiking': ['Watercolor randonnée', 'A brighter travel-map palette with visible hiking paths and a moving paper texture.'],
+        petassos: ['Petassos', 'The saved Petassos map direction with bright sea, hiking trails, and stronger land texture.'],
+      };
+
+      const maptilerStyles = new Set([
+        'aquarelle-v4', 'aquarelle-v4-dark', 'aquarelle-v4-vivid', 'outdoor-v4', 'outdoor-v4-dark',
+        'streets-v4', 'streets-v4-pastel', 'streets-v4-dark', 'base-v4-light', 'base-v4', 'base-v4-dark',
+        'satellite-v4', 'hybrid-v4', 'hybrid-v4-dark', 'topo-v4', 'topo-v4-pastel', 'topo-v4-dark',
+        'topo-v4-topographique', 'landscape-v4', 'landscape-v4-dark', 'landscape-v4-vivid', 'ocean-v4', 'ocean-v4-dark', 'winter-v4', 'winter-v4-dark',
+        'dataviz-v4-light', 'dataviz-v4', 'dataviz-v4-dark', 'backdrop-v4-light', 'backdrop-v4', 'backdrop-v4-dark',
+        'base-v4-ai', 'satellite-v4-dark', 'voyager-v2', 'voyager-v2-vintage', 'toner-v2', 'openstreetmap-v2',
+      ]);
+
+      const baseColors = {
+        background: '#e8e0d8', water: '#9fc9d0', parks: '#9caf79', roads: '#b36e52', minorRoads: '#a88772',
+        text: '#4b3b32', waterText: '#518b99',
+      };
+
+      function setColor(layer, property, value) {
+        if (map.getLayer(layer)) map.setPaintProperty(layer, property, value);
+      }
+
+      function applyPreset(selected) {
+        const presets = {
+          'watercolor-relief': { bg: baseColors.background, water: baseColors.water, parks: baseColors.parks, roads: baseColors.roads, minor: baseColors.minorRoads, text: baseColors.text, waterText: baseColors.waterText, relief: 'visible', watercolor: 0.86, exaggeration: 0.32 },
+          watercolor: { bg: baseColors.background, water: baseColors.water, parks: baseColors.parks, roads: baseColors.roads, minor: baseColors.minorRoads, text: baseColors.text, waterText: baseColors.waterText, relief: 'none', watercolor: 0.86, exaggeration: 0.32 },
+          pencil: { bg: '#eee9e2', water: '#c4c7c2', parks: '#d3d0c4', roads: '#817970', minor: '#9b9289', text: '#5e5853', waterText: '#777c78', relief: 'visible', watercolor: 0, exaggeration: 0.18 },
+          risograph: { bg: '#f1dfbf', water: '#74a7b9', parks: '#e1a15e', roads: '#d45472', minor: '#294b70', text: '#294b70', waterText: '#294b70', relief: 'none', watercolor: 0, exaggeration: 0.32 },
+          topo: { bg: '#e8e1d3', water: '#9fbfc1', parks: '#b1bd91', roads: '#b87357', minor: '#937c68', text: '#4d4a43', waterText: '#547f88', relief: 'visible', watercolor: 0, exaggeration: 0.58 },
+          'processed-watercolor': { bg: '#f1ebe2', water: '#a4c7c7', parks: '#b8c89f', roads: '#b88b73', minor: '#aa9688', text: '#65574d', waterText: '#6c9295', relief: 'none', watercolor: 0, exaggeration: 0.22 },
+          'watercolor-hiking': { bg: '#e3e1d2', water: '#69aef4', parks: '#88b962', roads: '#fe9440', minor: '#f8f4e8', text: '#333333', waterText: '#2f6fa8', relief: 'none', watercolor: 0, exaggeration: 0.22 },
+          petassos: { bg: '#f7f1e5', water: '#69aef4', parks: '#88b962', roads: '#fe9440', minor: '#f8f4e8', text: '#333333', waterText: '#2f6fa8', relief: 'visible', watercolor: 0, exaggeration: 0.2 },
+        }[selected];
+        if (!presets) return;
+        setColor('background', 'background-color', presets.bg);
+        setColor('water', 'fill-color', presets.water);
+        setColor('water', 'fill-opacity', isPetassosStyle(selected) ? 1 : 0.4);
+        setColor('parks', 'fill-color', presets.parks);
+        setColor('roads', 'line-color', isPetassosStyle(selected)
+          ? '#ffffff'
+          : ['match', ['get', 'class'], 'motorway', presets.roads, 'trunk', presets.roads, 'primary', presets.roads, presets.minor]);
+        setColor('roads', 'line-opacity', isPetassosStyle(selected)
+          ? ['interpolate', ['linear'], ['zoom'], 8, 0.1, 10, 0.2, 12, 0.3, 15, 0.5, 16, 0.7, 20, 0.7]
+          : 0.68);
+        setColor('petassos-major-roads-top', 'line-color', isPetassosStyle(selected) ? '#ffffff' : presets.roads);
+        setColor('petassos-major-roads-top', 'line-opacity', isPetassosStyle(selected)
+          ? ['interpolate', ['linear'], ['zoom'], 8, 0.1, 10, 0.2, 12, 0.3, 15, 0.5, 16, 0.7, 20, 0.7]
+          : 0.78);
+        setColor('minor-roads', 'line-color', presets.minor);
+        setColor('street-names', 'text-color', presets.text);
+        ['place-labels-city', 'place-labels-city-capital', 'place-labels-town', 'place-labels-village'].forEach((layerId) => setColor(layerId, 'text-color', isPetassosStyle(selected) ? '#9a7040' : presets.text));
+        setColor('water-labels', 'text-color', presets.waterText);
+        map.setLayoutProperty('relief-shading', 'visibility', presets.relief);
+        if (map.getLayer('hiking-green')) map.setLayoutProperty('hiking-green', 'visibility', isPetassosStyle(selected) ? 'visible' : 'none');
+        if (map.getLayer('water')) map.setLayoutProperty('water', 'visibility', 'visible');
+        if (map.getLayer('parks')) map.setLayoutProperty('parks', 'visibility', 'none');
+        if (map.getLayer('petassos-grass-parks')) map.setLayoutProperty('petassos-grass-parks', 'visibility', 'none');
+        if (map.getLayer('petassos-grass-parks-texture')) map.setLayoutProperty('petassos-grass-parks-texture', 'visibility', isPetassosStyle(selected) && paperTextureEnabled ? 'visible' : 'none');
+        if (map.getLayer('petassos-grass-fell')) map.setLayoutProperty('petassos-grass-fell', 'visibility', isPetassosStyle(selected) ? 'visible' : 'none');
+        if (map.getLayer('petassos-bare-rock')) map.setLayoutProperty('petassos-bare-rock', 'visibility', isPetassosStyle(selected) ? 'visible' : 'none');
+        if (map.getLayer('petassos-orchards')) map.setLayoutProperty('petassos-orchards', 'visibility', isPetassosStyle(selected) ? 'visible' : 'none');
+        if (map.getLayer('petassos-coastline-bleed')) map.setLayoutProperty('petassos-coastline-bleed', 'visibility', isPetassosStyle(selected) ? 'visible' : 'none');
+        if (map.getLayer('petassos-farmland')) map.setLayoutProperty('petassos-farmland', 'visibility', isPetassosStyle(selected) ? 'visible' : 'none');
+        if (map.getLayer('petassos-urban-landuse')) map.setLayoutProperty('petassos-urban-landuse', 'visibility', isPetassosStyle(selected) ? 'visible' : 'none');
+        if (map.getLayer('petassos-buildings')) map.setLayoutProperty('petassos-buildings', 'visibility', isPetassosStyle(selected) ? 'visible' : 'none');
+        if (map.getLayer('roads')) map.setLayoutProperty('roads', 'visibility', isPetassosStyle(selected) ? 'none' : 'visible');
+        if (map.getLayer('minor-roads')) map.setLayoutProperty('minor-roads', 'visibility', 'visible');
+        if (map.getLayer('petassos-major-roads-top')) map.setLayoutProperty('petassos-major-roads-top', 'visibility', isPetassosStyle(selected) ? 'visible' : 'none');
+        petassosWayLayers.forEach((layerId) => {
+          if (map.getLayer(layerId)) map.setLayoutProperty(layerId, 'visibility', isPetassosStyle(selected) ? 'visible' : 'none');
+        });
+        map.setPaintProperty('relief-shading', 'hillshade-exaggeration', presets.exaggeration);
+        paperTextureEnabled = selected === 'processed-watercolor' || selected === 'petassos' || selected === 'watercolor-hiking';
+        map.getContainer().classList.toggle('processed-watercolor', paperTextureEnabled);
+        if (map.getLayer('hiking-trails')) map.setLayoutProperty('hiking-trails', 'visibility', 'none');
+        if (paperTextureReady) {
+          const visibility = paperTextureEnabled ? 'visible' : 'none';
+          map.setLayoutProperty('land-texture-world', 'visibility', paperTextureEnabled ? 'visible' : 'none');
+          map.setPaintProperty('land-texture-world', 'fill-pattern', 'paper-texture-land');
+          map.setLayoutProperty('green-texture', 'visibility', paperTextureEnabled && isPetassosStyle(selected) ? visibility : 'none');
+          map.setPaintProperty('green-texture', 'fill-pattern', 'paper-texture');
+          map.setLayoutProperty('petassos-grass-parks-texture', 'visibility', isPetassosStyle(selected) && paperTextureEnabled ? 'visible' : 'none');
+          map.setPaintProperty('petassos-grass-parks-texture', 'fill-pattern', 'paper-texture');
+          map.setLayoutProperty('petassos-wood-texture', 'visibility', isPetassosStyle(selected) && paperTextureEnabled ? 'visible' : 'none');
+          map.setPaintProperty('petassos-wood-texture', 'fill-pattern', 'paper-texture-wood');
+          map.setLayoutProperty('water-texture', 'visibility', paperTextureEnabled ? 'visible' : 'none');
+          map.setPaintProperty('water-texture', 'fill-pattern', 'paper-texture');
+          map.setLayoutProperty('petassos-building-texture', 'visibility', paperTextureEnabled && isPetassosStyle(selected) ? 'visible' : 'none');
+          map.setPaintProperty('petassos-building-texture', 'fill-pattern', 'paper-texture-building');
+          map.setPaintProperty('water-texture', 'fill-opacity', isPetassosStyle(selected) ? 0.84 : 0.78);
+          map.setPaintProperty('land-texture-world', 'fill-opacity', isPetassosStyle(selected) ? 1 : 0.9);
+          map.setPaintProperty('green-texture', 'fill-opacity', 1);
+        }
+      }
+
+      const maptilerKey = localMapTilerKey || new URLSearchParams(window.location.search).get('maptilerKey');
+      let usingMapTilerStyle = false;
+
+      document.querySelector('#style-selector').addEventListener('change', (event) => {
+        const selected = event.target.value;
+        const [title, detail] = descriptions[selected] ?? [event.target.selectedOptions[0].textContent, 'MapTiler hosted style.'];
+        document.querySelector('#style-description').innerHTML = `<strong>${title}</strong><span>${detail}</span>`;
+        if (maptilerStyles.has(selected) && maptilerKey) {
+          paperTextureEnabled = false;
+          map.getContainer().classList.remove('processed-watercolor');
+          usingMapTilerStyle = true;
+          map.setStyle(`https://api.maptiler.com/maps/${selected}/style.json?key=${encodeURIComponent(maptilerKey)}`);
+          return;
+        }
+        if (maptilerStyles.has(selected) && !maptilerKey) {
+          document.querySelector('#style-description').innerHTML = `<strong>${title}</strong><span>MapTiler API key required. Add <code>?maptilerKey=…</code> to the URL.</span>`;
+          return;
+        }
+        if (usingMapTilerStyle) {
+          usingMapTilerStyle = false;
+          map.setStyle('./style-watercolor.json?v=petassos-label-hierarchy-14');
+          map.once('style.load', () => applyPreset(selected));
+          return;
+        }
+        if (!map.isStyleLoaded()) return;
+        applyPreset(selected);
+      });
+
+      map.on('load', () => {
+        applyPreset(document.querySelector('#style-selector').value);
+        addDemoMarkers();
+        const attribution = map.getContainer().querySelector('.maplibregl-ctrl-attrib');
+        attribution?.classList.remove('maplibregl-compact-show');
+      });
+      window.addEventListener('resize', () => map.resize());
+    </script>
+  </body>
+</html>
