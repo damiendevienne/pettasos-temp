@@ -1,0 +1,5 @@
+https://andywoodruff.com/posts/2024/qgis-hand-drawn-maps/
+https://www.viking2917.com/historical-maps-with-maplibre-and-open-historical-maps/
+https://viking2917.github.io/bookmap/map.html
+https://github.com/maplibre/demotiles
+https://www.maptiler.com/maps/aquarelle/

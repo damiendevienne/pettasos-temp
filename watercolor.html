@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Petassos map — watercolor reference</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@6.0.0/dist/maplibre-gl.css" />
+    <link rel="stylesheet" href="./watercolor.css" />
+  </head>
+  <body>
+    <main class="watercolor-shell">
+      <section class="watercolor-map-wrap">
+        <div id="watercolor-map" aria-label="Interactive watercolor map of Crete"></div>
+        <div class="map-caption">
+          <p class="eyebrow">Petassos travel map</p>
+          <h1>Watercolor study</h1>
+          <p>Inspired by MapLibre’s watercolor + hillshade reference style.</p>
+        </div>
+      </section>
+
+      <aside class="style-panel" aria-label="Map style selector">
+        <div>
+          <p class="eyebrow">Style direction</p>
+          <h2>Choose a map mood</h2>
+          <p class="panel-intro">A first comparison view for the client. The map keeps the same local Petassos stylesheet and controls.</p>
+        </div>
+
+        <label class="style-field" for="style-selector">
+          <span>Map style</span>
+          <select id="style-selector">
+            <option value="watercolor-relief">Watercolor + hillshade</option>
+            <option value="watercolor">Watercolor only</option>
+            <option value="relief">Relief + streets</option>
+          </select>
+        </label>
+
+        <div class="style-card" id="style-description">
+          <strong>Watercolor + hillshade</strong>
+          <span>Soft paper texture with restrained terrain shadows and detailed street labels.</span>
+        </div>
+
+        <p class="panel-footnote">Reference: <a href="https://github.com/maplibre/demotiles/blob/gh-pages/pmtiles/raster/style-watercolor.json" target="_blank" rel="noreferrer">MapLibre watercolor style</a></p>
+      </aside>
+    </main>
+
+    <script type="module">
+      import {
+        Map,
+        NavigationControl,
+        ScaleControl,
+        addProtocol,
+      } from 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.0.0/+esm';
+      import { Protocol } from 'https://cdn.jsdelivr.net/npm/pmtiles@4.3.0/+esm';
+
+      const protocol = new Protocol();
+      addProtocol('pmtiles', protocol.tile);
+
+      const map = new Map({
+        container: 'watercolor-map',
+        style: './style-watercolor.json',
+        center: [25.1, 35.2],
+        zoom: 8,
+        minZoom: 5,
+        maxZoom: 16,
+        // Avoid tile fade work and redundant world copies while interacting;
+        // the loaded watercolor style and its final appearance stay the same.
+        fadeDuration: 0,
+        refreshExpiredTiles: false,
+        renderWorldCopies: false,
+        attributionControl: { compact: true },
+      });
+
+      map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
+      map.addControl(new ScaleControl({ maxWidth: 120, unit: 'metric' }), 'bottom-right');
+
+      const descriptions = {
+        'watercolor-relief': ['Watercolor + hillshade', 'Soft paper texture with restrained terrain shadows and detailed street labels.'],
+        watercolor: ['Watercolor only', 'The most illustrative direction, keeping the terrain quiet and the paper texture forward.'],
+        relief: ['Relief + streets', 'A clearer navigation view with terrain and roads taking priority over the watercolor texture.'],
+      };
+
+      document.querySelector('#style-selector').addEventListener('change', (event) => {
+        const selected = event.target.value;
+        const [title, detail] = descriptions[selected];
+        document.querySelector('#style-description').innerHTML = `<strong>${title}</strong><span>${detail}</span>`;
+        if (!map.isStyleLoaded()) return;
+        map.setLayoutProperty('relief-shading', 'visibility', selected === 'watercolor' ? 'none' : 'visible');
+        map.setPaintProperty('watercolor-raster', 'raster-opacity', selected === 'relief'
+          ? ['interpolate', ['linear'], ['zoom'], 6, 0.3, 7, 0.3, 8, 0]
+          : ['interpolate', ['linear'], ['zoom'], 6, 0.86, 7, 0.86, 8, 0]);
+      });
+
+      map.on('load', () => {
+        const attribution = map.getContainer().querySelector('.maplibregl-ctrl-attrib');
+        attribution?.classList.remove('maplibregl-compact-show');
+      });
+      let resizeFrame = 0;
+      window.addEventListener('resize', () => {
+        if (resizeFrame) return;
+        resizeFrame = requestAnimationFrame(() => {
+          resizeFrame = 0;
+          map.resize();
+        });
+      }, { passive: true });
+    </script>
+  </body>
+</html>

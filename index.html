@@ -50,6 +50,12 @@
         pitch: 0,
         minZoom: 5,
         maxZoom: 20,
+        // Keep the render loop focused on the visible Crete viewport. These
+        // options do not alter the loaded style; they avoid unnecessary tile
+        // fades, expiry refreshes, and off-screen world copies while moving.
+        fadeDuration: 0,
+        refreshExpiredTiles: false,
+        renderWorldCopies: false,
         attributionControl: { compact: true },
       });
 
@@ -399,7 +405,14 @@
         const attribution = map.getContainer().querySelector('.maplibregl-ctrl-attrib');
         attribution?.classList.remove('maplibregl-compact-show');
       });
-      window.addEventListener('resize', () => map.resize());
+      let resizeFrame = 0;
+      window.addEventListener('resize', () => {
+        if (resizeFrame) return;
+        resizeFrame = requestAnimationFrame(() => {
+          resizeFrame = 0;
+          map.resize();
+        });
+      }, { passive: true });
     </script>
   </body>
 </html>
